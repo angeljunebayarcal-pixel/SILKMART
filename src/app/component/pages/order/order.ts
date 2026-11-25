@@ -460,97 +460,114 @@ export class Order implements OnInit, OnDestroy {
     this.refresh();
   }
 
-  // =========================================
-  // CONFIRM ORDER CANCELLATION
-  // =========================================
+// =========================================
+// CONFIRM ORDER CANCELLATION
+// =========================================
 
-  async confirmCancellation(): Promise<void> {
-    if (
-      this.saving ||
-      this.deletingOrder ||
-      !this.selectedOrder ||
-      !this.currentUserId
-    ) {
-      return;
-    }
+async confirmCancellation(): Promise<void> {
+  if (
+    this.saving ||
+    this.deletingOrder ||
+    !this.selectedOrder ||
+    !this.currentUserId
+  ) {
+    return;
+  }
 
-    const order = this.findLatestOrder(
-      this.selectedOrder.id
+  const order = this.findLatestOrder(
+    this.selectedOrder.id
+  );
+
+  if (!order || !this.isOwnOrder(order)) {
+    alert('This order is no longer available.');
+    return;
+  }
+
+  if (order.status !== 'Pending') {
+    alert('Only pending orders can be cancelled.');
+    return;
+  }
+
+  const reason = this.selectedCancelReason.trim();
+
+  if (
+    !reason ||
+    !this.cancelReasons.includes(reason)
+  ) {
+    alert('Please select a cancellation reason.');
+    return;
+  }
+
+  const session = this.session;
+
+  this.saving = true;
+  this.refresh();
+
+  try {
+    await runInInjectionContext(
+      this.injector,
+      () => this.orderService.cancelMyOrder(
+        order.id,
+        reason
+      )
     );
 
     if (
-      !order ||
-      !this.isOwnOrder(order)
+      this.destroyed ||
+      session !== this.session
     ) {
-      alert(
-        'This order is no longer available.'
-      );
       return;
     }
 
-    if (order.status !== 'Pending') {
-      alert(
-        'Only pending orders can be cancelled.'
-      );
-      return;
-    }
+    // Update the displayed order immediately
+    // after successful Firebase cancellation.
+    this.orders = this.orders.map(item =>
+      item.id === order.id
+        ? {
+            ...item,
+            status: 'Cancelled',
+            cancelReason: reason
+          }
+        : item
+    );
 
-    const reason =
-      this.selectedCancelReason.trim();
+    // Reset cancellation popup.
+    this.saving = false;
+    this.cancelOrderPopup = false;
+    this.selectedOrder = null;
+    this.selectedCancelReason = '';
 
-    if (
-      !reason ||
-      !this.cancelReasons.includes(reason)
-    ) {
-      alert(
-        'Please select a cancellation reason.'
-      );
-      return;
-    }
-
-    const session = this.session;
-
-    this.saving = true;
+    // Refresh the displayed UI.
     this.refresh();
 
-    try {
-      await this.orderService.cancelMyOrder(
-        order.id,
-        reason
+  } catch (error: any) {
+    console.error(
+      'Order cancellation failed:',
+      error
+    );
+
+    if (
+      !this.destroyed &&
+      session === this.session
+    ) {
+      alert(
+        error?.code === 'permission-denied'
+          ? 'Firebase denied cancellation. Check the order and inventory security rules.'
+          : error?.message ||
+            'Unable to cancel this order.'
       );
+    }
 
-      if (
-        this.destroyed ||
-        session !== this.session
-      ) {
-        return;
-      }
-
-      this.saving = false;
-      this.closeCancelPopup();
-
-    } catch (error: any) {
-      console.error(
-        'Order cancellation failed:',
-        error
-      );
-
-      if (
-        !this.destroyed &&
-        session === this.session
-      ) {
-        alert(
-          error?.code === 'permission-denied'
-            ? 'Firebase denied cancellation. Check the order and inventory security rules.'
-            : error?.message ||
-              'Unable to cancel this order.'
-        );
-      }
-    } finally {
+  } finally {
+    if (
+      !this.destroyed &&
+      session === this.session
+    ) {
       this.saving = false;
       this.refresh();
     }
   }
+}
 
   // =========================================
   // DELETE ORDER POPUP
